@@ -1,0 +1,17 @@
+.git
+**/__pycache__
+**/.pytest_cache
+**/node_modules
+**/.angular
+**/dist
+*.py[cod]
+*.ipynb
+output/
+notebooks/
+latex_source_IEEEtran/
+*.csv
+!data/sample_inputs.csv
+*.pdf
+!docs/IEEE_Research_Paper_Hamdan_Ali_233120.pdf
+*.docx
+*.xlsx

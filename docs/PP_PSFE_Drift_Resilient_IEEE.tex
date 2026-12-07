@@ -1,0 +1,197 @@
+\documentclass[journal]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\feat}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\cls}[1]{\texttt{\detokenize{#1}}}
+
+\begin{document}
+
+\title{Recovering Web-Attack Separability Under Strict Leakage Sanitization and Chronological Drift in IIoT Intrusion Detection}
+
+\author{Hamdan~Ali%
+\thanks{H. Ali is with the Department of Creative Technologies (Software Engineering), Faculty of Computing and Artificial Intelligence, Air University, Islamabad, Pakistan (e-mail: Hamdanaly651@gmail.com).}}
+
+\markboth{IEEE Research Manuscript, December 2026}{Ali: Recovering Web-Attack Separability Under Strict Leakage Sanitization}
+
+\maketitle
+
+\begin{abstract}
+Intrusion detectors trained on the Edge-IIoTset benchmark routinely report accuracy above 99\%, yet recent audits show that export artifacts let classifiers predict file origin instead of network behavior. Deleting those artifacts and the 15 testbed-identifying columns cures the leak, but it leaves 38 core protocol fields on which 15-class XGBoost accuracy drops to 88.97\% because HTTP attacks lose their distinguishing payload signals. Extracting 24 scalar descriptors of port roles, TCP options, payload entropy, and lexical markers before dropping the raw strings---a representation called Privacy-Preserving Protocol-Header Structural Feature Engineering (PP-PSFE)---recovers test accuracy to 96.49\% (0.9618 macro-F1, 3.54 ms per 1,000 flows) and raises HTTP-attack F1 from 0.44--0.66 (linear baseline) to 0.86--0.93. However, a chronological split reveals that raw continuous port numbers inside PP-PSFE drift over time (falling to 79.40\% accuracy), while dropping those three port scalars raises time-ordered accuracy back to 91.70\%, and removing capture-order sequence counters exposes further drop to 66.39\%. To close this remaining dual constraint---preserving web-attack separability without shortcut leaks or chronological port and counter drift---we formalize a counter-free, port-agnostic feature design (PP-PSFE-55) and a capture-disjoint evaluation protocol with inline PCAP extraction.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Data leakage, Edge-IIoTset, gradient boosting, intrusion detection, industrial Internet of Things, temporal drift, TreeSHAP.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Industrial sensors and programmable logic controllers now share network paths with HTTP management interfaces and MQTT brokers, placing operational plants within reach of commodity web exploits and volumetric floods. Machine-learning intrusion detection systems (IDS) are widely proposed to monitor these edge boundaries, and Edge-IIoTset~\cite{ferrag2022} has become a standard 15-class benchmark for testing both centralized and federated classifiers.
+
+In the original Edge-IIoTset study, 15-class centralized accuracy ranged from 67.11\% for a decision tree to 94.67\% for a deep neural network~\cite{ferrag2022}. Over the past two years, newer papers have pushed reported accuracy into the 98\%--99.94\% band~\cite{ferrag2024,kheddar2025,hasan2025}. That jump raised suspicion because independent audits of network IDS datasets have repeatedly shown that near-perfect scores often trace back to capture artifacts, duplicate flows, or static laboratory addresses~\cite{sommer2010,arp2022,flood2024,kostas2025}.
+
+Recent 2026 forensic work confirmed two severe problems in Edge-IIoTset: missing values serialized differently across normal and attack export branches~\cite{galal2026}, and redundant shortcut encodings that slip past correlation screening~\cite{dhaou2026}. Yet cleaning the dataset creates a second problem that has received far less attention. Once laboratory addresses, timestamps, raw URIs, query strings, and payloads are stripped, 15-class accuracy falls sharply because the five HTTP-facing attacks (\cls{DDoS_HTTP}, \cls{SQL_injection}, \cls{XSS}, \cls{Uploading}, and \cls{Password}) look nearly identical on bare transport headers.
+
+This paper examines that tension between leak removal and attack separability. We first summarize verified measurements from our forensic audit, 24-feature PP-PSFE recovery pipeline, and chronological ablation on Edge-IIoTset. We then isolate the remaining temporal vulnerability---ephemeral port drift and capture-order sequence counter reliance---and specify a port-agnostic, counter-free methodology (PP-PSFE-55) designed for capture-disjoint validation.
+
+\section{Related Work}
+\subsection{Foundational Dataset and Recent Models (2022--2025)}
+Ferrag \emph{et al.}~\cite{ferrag2022} built a seven-layer IoT/IIoT testbed spanning cloud, NFV, blockchain, fog, SDN, edge, and perception devices, releasing 157,800 rows in the machine-learning CSV across 61 selected features and 15 traffic classes. Using centralized training and federated averaging (\texttt{FedAvg}), they reported 94.67\% centralized DNN accuracy and 93.22\% federated 15-class accuracy.
+
+Subsequent 2024--2025 studies focused primarily on model architecture and edge footprint. Ferrag \emph{et al.}~\cite{ferrag2024} introduced SecurityBERT using fixed-length encoding and byte-pair tokenization, reaching 98.2\% accuracy in a 16.7 MB footprint. Kheddar \emph{et al.}~\cite{kheddar2025} paired SMOTE with an attention LSTM-CNN network (99.04\% multiclass accuracy). Ruiz-Villafranca \emph{et al.}~\cite{ruiz2025} adapted TabPFN via weighted fusion for IIoT-MEC gateways, while Abualhassan \emph{et al.}~\cite{abualhassan2025}, Srivastav \emph{et al.}~\cite{srivastav2025}, Hossain \emph{et al.}~\cite{hossain2025}, and Hasan \emph{et al.}~\cite{hasan2025} proposed pruned dense networks, hybrid ensembles, dual-attention models, and autoencoder-tree pipelines reporting up to 99.94\% accuracy. Almost all of these evaluations relied on standard random splits of the distributed CSV without auditing placeholder serialization or temporal stability.
+
+\subsection{Leakage and Shortcut Audits (2026)}
+Three recent studies shifted focus from model accuracy to dataset validity. Galal~\cite{galal2026} demonstrated that Edge-IIoTset writes missing placeholders as \texttt{"0"} on the normal branch and \texttt{"0.0"} on attack branches, allowing simple encoders to achieve 1.0000 accuracy purely from file provenance; Galal addressed this by rebuilding a fresh precision-agriculture capture (\emph{AgriEdge}). Dhaou~\cite{dhaou2026} showed that standard correlation, mutual information, and recursive feature elimination fail to purge redundant shortcuts in Edge-IIoTset. Roy~\cite{roy2026} and Kostas \emph{et al.}~\cite{kostas2025} compared flow-level random splits against capture-disjoint evaluation, documenting sharp drops whenever adjacent session packets are kept out of the training split.
+
+\section{The Dual-Constraint Research Gap}
+Comparing the 2024--2025 modeling papers against the 2026 audit literature exposes an unresolved gap. On one side, architectural papers optimize for 98\%--99.94\% accuracy on un-audited splits where shortcuts remain intact. On the other side, audit papers diagnose why scores collapse when artifacts or random splits are removed, or abandon the CSV altogether, without solving how an edge classifier can distinguish web-layer exploits once raw payloads and URIs are deleted.
+
+Even when structural summaries replace raw strings, a subtle failure persists under chronological evaluation: continuous client ephemeral ports drift across capture sessions, and absolute packet counters (\feat{udp.stream}, \feat{tcp.seq}, \feat{tcp.ack}, \feat{icmp.seq_le}) still encode capture order. No existing Edge-IIoTset study resolves all three constraints simultaneously: (1) zero export/identity leakage, (2) high HTTP-attack separability, and (3) port- and counter-invariant stability across time.
+
+\section{Audited Baseline and Ablation Evidence}
+To ground our proposed methodology in concrete evidence, Table~\ref{tab:audit} summarizes the five defects measured directly on our copy of \texttt{ML-EdgeIIoT-dataset.csv} (157,800 rows, 63 columns). Canonicalizing \texttt{"0.0"} and \texttt{"0.00"} to \texttt{"0"}, parsing the 93 shifted \feat{dns.qry.name.len} rows, dropping 8 constant fields and 15 identity/raw-string fields, and deduplicating leaves 152,386 unique flows (121,908 train; 30,478 test under an 80/20 stratified split with seed 42).
+
+\begin{table}[!t]
+\caption{Audited Defects in ML-EdgeIIoT-dataset.csv (157,800 Rows)}
+\label{tab:audit}
+\centering
+\scriptsize
+\begin{tabular}{p{2.3cm}p{2.2cm}p{3.1cm}}
+\toprule
+Defect & Affected Columns & Measured Impact \\
+\midrule
+Placeholder split (\texttt{"0"} vs.\ \texttt{"0.0"}) & 7 MQTT, DNS, HTTP fields & Encodes capture CSV origin as class label \\
+TShark comma shift & \feat{dns.qry.name.len} & 93 rows hold text (\texttt{\_googlecast.\_tcp.local}) \\
+Zero-variance fields & 8 Modbus/DNS/HTTP cols & Constant over all 157,800 rows \\
+Exact duplicates & All 62 retained cols & 5,414 copies (3.4\%) straddle splits \\
+Identity \& raw strings & 15 IP/time/payload cols & Deletion drops XGBoost to 88.97\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Before deleting the 15 raw columns, PP-PSFE extracts 24 scalar features: 9 port-role coordinates and service flags (Group~A), 6 TCP option and hex-nybble Shannon entropy ($H \in [0, 4]$) descriptors (Group~B), and 9 stripped URI/query/body/MQTT lengths plus five lexical/hex markers (Group~C). Given source and destination ports $p_s, p_d$ and the first 64 hexadecimal payload characters, Group~A and Group~B compute
+\begin{equation}
+p_{\text{service}} = \begin{cases} \min(p_s, p_d) & \text{if } \min(p_s, p_d) < 10^4, \\ 0 & \text{otherwise,} \end{cases} \quad \Delta p = |p_s - p_d|,
+\end{equation}
+\begin{equation}
+H = -\sum_{k=1}^{16} \hat{p}_k \log_2 \hat{p}_k, \qquad H \in [0, 4] \text{ bits},
+\end{equation}
+where $\hat{p}_k$ is the empirical frequency of hexadecimal symbol $k$. All encoders and scalers are fitted strictly on training data inside one \texttt{scikit-learn} pipeline.
+
+On the 30,478-flow test split (Table~\ref{tab:bench}), XGBoost reaches 96.49\% accuracy and 0.9618 macro-F1 at 3.54~ms per 1,000 flows, cutting the train--test gap by 3.7$\times$ and running 5.2$\times$ faster than LightGBM. Native TreeSHAP over 2,000 test flows attributes 73.88\% of total XGBoost split gain and 57.1\% of mean absolute SHAP magnitude to the 24 PP-PSFE features. Table~\ref{tab:http} isolates the five HTTP-facing classes, where XGBoost raises F1 by 25.0 to 45.0 points over logistic regression; of the 1,069 total test errors made by XGBoost, 975 (91.2\%) remain confusions among these five HTTP classes.
+
+\begin{table}[!t]
+\caption{Per-Class F1 on the Five HTTP-Facing Attacks ($N_{\text{test}}=30{,}478$)}
+\label{tab:http}
+\centering
+\scriptsize
+\begin{tabular}{lccccc}
+\toprule
+HTTP Class & Support & LR F1 & RF F1 & LGBM F1 & XGB F1 \\
+\midrule
+\cls{Password} & 1,996 & 0.4371 & 0.8085 & 0.8806 & \textbf{0.8875} \\
+\cls{SQL_injection} & 2,057 & 0.5746 & 0.8392 & 0.8977 & \textbf{0.9010} \\
+\cls{DDoS_HTTP} & 2,112 & 0.6067 & 0.7780 & 0.8527 & \textbf{0.8562} \\
+\cls{Uploading} & 2,047 & 0.6354 & 0.8826 & 0.9214 & \textbf{0.9294} \\
+\cls{XSS} & 1,910 & 0.6585 & 0.8775 & 0.9200 & \textbf{0.9285} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!t]
+\caption{Four-Model Benchmark on Sanitized 62-Feature Split ($N_{\text{test}}=30{,}478$)}
+\label{tab:bench}
+\centering
+\scriptsize
+\begin{tabular}{lccccc}
+\toprule
+Model & Acc. & Macro-F1 & ROC-AUC & Gap & Infer. (ms/1k) \\
+\midrule
+Logistic Reg. & 84.87\% & 0.8419 & 0.9829 & +0.0016 & 0.43 \\
+Random Forest & 94.38\% & 0.9414 & 0.9978 & +0.0020 & 10.35 \\
+LightGBM & 96.33\% & 0.9596 & 0.9991 & +0.0210 & 18.35 \\
+XGBoost (Sel.) & \textbf{96.49\%} & \textbf{0.9618} & \textbf{0.9991} & +0.0057 & \textbf{3.54} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Yet a controlled feature-group ablation across random and time-ordered splits (Table~\ref{tab:ablation}) reveals two hidden vulnerabilities. First, under time-ordered splitting (earliest 80\% of each class for training, latest 20\% for testing), full 62-feature PP-PSFE drops to 79.40\% because raw continuous ephemeral ports shift chronologically across sessions. Dropping those three continuous port features (59 features) restores temporal accuracy to 91.70\% (+3.77\% above the 38-feature baseline). Second, removing sequence and stream counters (\feat{udp.stream}, \feat{tcp.seq}, \feat{tcp.ack}, \feat{icmp.seq_le}) reduces temporal accuracy to 66.39\%, exposing heavy reliance on capture-order numbering.
+
+\begin{table}[!t]
+\caption{XGBoost Ablation Across Random and Time-Ordered Splits}
+\label{tab:ablation}
+\centering
+\scriptsize
+\begin{tabular}{lcccc}
+\toprule
+Variant & Dim. & Rand. Acc. & Time Acc. & Time F1 \\
+\midrule
+Core only & 38 & 88.97\% & 87.93\% & 0.8813 \\
+Core + Full PP-PSFE & 62 & \textbf{96.57\%} & 79.40\% & 0.7638 \\
+Minus Group A ports & 53 & 90.95\% & 90.21\% & 0.8960 \\
+Minus raw ports & 59 & 92.64\% & \textbf{91.70\%} & \textbf{0.9151} \\
+Minus seq/stream ctrs & 58 & 90.85\% & 66.39\% & 0.6037 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Proposed Drift-Resilient Methodology}
+To address the port-drift and sequence-counter dependencies measured in Table~\ref{tab:ablation}, we formulate a three-part methodology extending our deployed 62-feature pipeline. Note that the components below represent our proposed experimental design and have not yet been executed in empirical trials.
+
+\subsection{Counter-Free and Port-Agnostic Feature Set (PP-PSFE-55)}
+First, we strip the three raw continuous port coordinates (\feat{psfe_service_port}, \feat{psfe_ephemeral_port}, \feat{psfe_port_span}) while keeping the four discrete service-role flags (\feat{is_http}, \feat{is_mqtt}, \feat{is_iot_c2}, \feat{is_boundary_probe} under the \feat{psfe_} prefix) and Group~B/C structural descriptors. Second, we remove the four capture-order counters (\feat{udp.stream}, \feat{tcp.seq}, \feat{tcp.ack}, \feat{icmp.seq_le}) that drove the 66.39\% collapse, yielding a 55-feature drift-safe core. In their place, we add session-invariant statistics computed over a sliding window of $W$ consecutive endpoint packets (Table~\ref{tab:pp55}):
+\begin{equation}
+\mathrm{CV}_{\mathrm{IAT}} = \frac{\sigma_{\Delta t}}{\mu_{\Delta t} + \epsilon}, \qquad R_{\mathrm{SYN/RST}} = \frac{N_{\mathrm{SYN}} + 1}{N_{\mathrm{RST}} + 1}.
+\end{equation}
+
+\begin{table}[!t]
+\caption{Proposed PP-PSFE-55 Drift-Replacement Specification}
+\label{tab:pp55}
+\centering
+\scriptsize
+\begin{tabular}{p{2.2cm}p{2.1cm}p{3.0cm}}
+\toprule
+Removed Drift Field & Failure Mode & Proposed Windowed Substitute \\
+\midrule
+3 continuous port coords & Ephemeral port drift & Retain discrete service-role flags \\
+\feat{udp.stream}, \feat{icmp.seq_le} & Capture-order numbering & Inter-arrival $\mathrm{CV}_{\mathrm{IAT}}$ over $W$ packets \\
+\feat{tcp.seq}, \feat{tcp.ack} & Session offset leakage & Flag ratio $R_{\mathrm{SYN/RST}}$ \& byte-len dispersion \\
+Testbed URI literals & Lab target path leakage & Payload entropy variance $\sigma_H^2$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Multi-Seed Capture-Disjoint and Cross-Dataset Protocol}
+Rather than relying on single-seed random splits, evaluation will enforce three controls: (1) five-seed stratified and strict chronological splits reporting mean $\pm$ standard deviation; (2) capture-disjoint evaluation where flows from identical testbed attack runs never span train and test partitions; and (3) cross-corpus testing against an independently collected benchmark such as AgriEdge~\cite{galal2026} or TON\_IoT, alongside a sanitized baseline of SecurityBERT~\cite{ferrag2024} under identical feature pruning.
+
+\subsection{Inline Streaming Extraction for Edge Deployment}
+Currently, our Flask REST API and Angular front end accept pre-computed 62-feature JSON vectors, leaving raw PCAP parsing to an external client. Embedding a lightweight \texttt{tshark}/Scapy streaming extractor ahead of the \texttt{scikit-learn} pipeline will enable direct packet-capture scoring while preserving zero training--serving skew.
+
+\section{Expected Outcomes and Significance}
+We hypothesize that replacing absolute sequence counters with short-window flag ratios and inter-arrival dispersion will recover most of the gap between 66.39\% (counter-stripped) and 91.70\% (port-stripped) under chronological splits, while preventing models from relying on DVWA-specific URI strings or ephemeral port schedules. Practically, keeping preprocessing inside one serialized pipeline and keeping inference tree-based preserves sub-5~ms latency per 1,000 flows on commodity CPU gateways without GPU hardware.
+
+\section{Conclusion}
+Edge-IIoTset contains export serialization leaks, shifted DNS rows, duplicates, and static testbed identifiers that inflate standard evaluations. Removing them leaves web-attack detection crippled on 38 core fields (88.97\%), whereas PP-PSFE restores 15-class XGBoost performance to 96.49\% accuracy and 0.9618 macro-F1. Chronological ablations expose remaining instability from continuous ephemeral ports (79.40\% vs.\ 91.70\% when removed) and sequence counters (66.39\% when removed). Isolating these two drift channels motivates our proposed PP-PSFE-55 counter-free, port-agnostic representation and capture-disjoint validation framework as a practical path toward trustworthy IIoT intrusion detection.
+
+\begin{thebibliography}{15}
+\bibitem{ferrag2022} M. A. Ferrag, O. Friha, D. Hamouda, L. Maglaras, and H. Janicke, ``Edge-IIoTset: A new comprehensive realistic cyber security dataset of IoT and IIoT applications for centralized and federated learning,'' \emph{IEEE Access}, vol. 10, pp. 40281--40306, 2022, doi: 10.1109/ACCESS.2022.3165809.
+\bibitem{ferrag2024} M. A. Ferrag, M. Ndhlovu, N. Tihanyi \emph{et al.}, ``Revolutionizing cyber threat detection with large language models: A privacy-preserving BERT-based lightweight model for IoT/IIoT devices,'' \emph{IEEE Access}, vol. 12, 2024, doi: 10.1109/ACCESS.2024.3363469.
+\bibitem{kheddar2025} H. Kheddar \emph{et al.}, ``Adaptive cyber-attack detection in IIoT using attention-based LSTM-CNN models,'' in \emph{Proc. IEEE Int. Conf. Telecommun. Intell. Syst. (ICTIS)}, 2024/2025, doi: 10.1109/ICTIS62692.2024.10894509.
+\bibitem{ruiz2025} S. Ruiz-Villafranca \emph{et al.}, ``WFE-Tab: Overcoming limitations of TabPFN in IIoT-MEC environments with a weighted fusion ensemble-TabPFN model for improved IDS performance,'' \emph{Future Gener. Comput. Syst.}, 2025, doi: 10.1016/j.future.2025.107707.
+\bibitem{srivastav2025} S. Srivastav, A. K. Shukla, S. Kumar, and P. K. Muhuri, ``HYRIDE: HYbrid and robust intrusion detection approach for enhancing cybersecurity in Industry 4.0,'' \emph{Internet of Things}, vol. 30, 2025, doi: 10.1016/j.iot.2025.101492.
+\bibitem{hossain2025} Md. A. Hossain \emph{et al.}, ``CST-AFNet: A dual attention-based deep learning framework for intrusion detection in IoT networks,'' \emph{Array}, vol. 27, 2025, doi: 10.1016/j.array.2025.100501.
+\bibitem{abualhassan2025} A. A. Abualhassan, Y. Fadol, M. S. M. Gismalla \emph{et al.}, ``IIoT-TinyDNN: A lightweight intrusion detection system for edge-based IIoT security,'' in \emph{Proc. IEEE Conf. Standards Commun. Netw. (CSCN)}, 2025, doi: 10.1109/CSCN67557.2025.11230733.
+\bibitem{hasan2025} T. Hasan, A. Hossain \emph{et al.}, ``Enhanced intrusion detection in IIoT networks: A lightweight approach with autoencoder-based feature learning,'' arXiv:2501.15266, 2025.
+\bibitem{galal2026} M. M. Galal, ``Provenance, not behaviour: A serialisation artifact in Edge-IIoTset and a leakage-free benchmark for precision-agriculture intrusion detection,'' arXiv:2608.15761, 2026.
+\bibitem{dhaou2026} F. M. Dhaou, ``Correlation-based leakage screening is insufficient for IoT/IIoT intrusion-detection benchmarks: Evidence of redundant shortcut encoding in Edge-IIoTset,'' \emph{IEEE Access}, 2026.
+\bibitem{roy2026} U. S. Roy, ``Unmasking shortcut learning in IoT intrusion detection: A forensic, multi-paradigm evaluation of feature dependence and data leakage,'' arXiv:2609.28725, 2026.
+\bibitem{kostas2025} K. Kostas, M. Just, and M. A. Lones, ``Individual packet features are a risk to model generalization in ML-based intrusion detection,'' \emph{IEEE Netw. Lett.}, vol. 7, no. 1, pp. 66--70, Mar. 2025, doi: 10.1109/LNET.2025.3525901.
+\bibitem{flood2024} R. Flood, G. Engelen, D. Aspinall, and L. Desmet, ``Bad design smells in benchmark NIDS datasets,'' in \emph{Proc. IEEE Eur. Symp. Security Privacy (EuroS\&P)}, pp. 658--675, 2024, doi: 10.1109/EuroSP60621.2024.00042.
+\bibitem{arp2022} D. Arp \emph{et al.}, ``Dos and don'ts of machine learning in computer security,'' in \emph{Proc. 31st USENIX Security Symp.}, pp. 3971--3988, 2022.
+\bibitem{sommer2010} R. Sommer and V. Paxson, ``Outside the closed world: On using machine learning for network intrusion detection,'' in \emph{Proc. IEEE Symp. Security Privacy}, pp. 305--316, 2010.
+\end{thebibliography}
+
+\end{document}

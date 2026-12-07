@@ -125,6 +125,13 @@ python -m pytest -q backend\tests
 python -m unittest discover -s tests -v
 ```
 
+### Run the full stack with Docker Compose
+From the project root, build and start the API and Angular frontend:
+```powershell
+docker compose up --build
+```
+Open `http://localhost:8080`. The frontend proxies prediction requests to the backend; the API is also available directly at `http://localhost:5050/health`. Stop the services with `Ctrl+C`, or run `docker compose down` from another terminal.
+
 ---
 
 ## 7. Deployment Scope & Research Ethics Disclaimer

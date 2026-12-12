@@ -1,7 +1,9 @@
+import os
 from pathlib import Path
 import joblib
 import pandas as pd
 from flask import Flask, jsonify, request, send_file
+from flask_cors import CORS
 
 BASE = Path(__file__).resolve().parent
 BUNDLE = joblib.load(BASE / "models/model_bundle.joblib")
@@ -10,6 +12,7 @@ FEATURES = BUNDLE["features"]
 CLASS_NAMES = BUNDLE.get("class_names", [])
 TASK = BUNDLE.get("task", "classification")
 app = Flask(__name__)
+CORS(app, origins=["http://localhost:4200", "http://127.0.0.1:4200"])
 
 
 @app.get("/")
@@ -53,6 +56,8 @@ def index():
 @app.get("/download-paper")
 def download_paper():
     pdf_path = BASE.parent / "docs" / "IEEE_Research_Paper_Hamdan_Ali_233120.pdf"
+    if not pdf_path.exists():
+        return jsonify(error="Research paper PDF not found"), 404
     return send_file(pdf_path, as_attachment=True, download_name="IEEE_Research_Paper_Hamdan_Ali_233120.pdf")
 
 
@@ -167,6 +172,6 @@ def predict():
 
 
 if __name__ == "__main__":
-    import os
+    host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", 5050))
-    app.run(host="127.0.0.1", port=port, debug=False)
+    app.run(host=host, port=port, debug=False)

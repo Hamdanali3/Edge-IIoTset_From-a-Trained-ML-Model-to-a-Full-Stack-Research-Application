@@ -376,6 +376,11 @@ A Flask service exposes \texttt{GET /health} and \texttt{POST /predict}. An Angu
 
 The service takes the 62-dimensional feature vector as input. It does not yet extract PP-PSFE features from raw TShark output, so a client must compute them. Closing that gap is the most useful next engineering step. The interface is a research and teaching prototype, and predictions should be checked against other network telemetry before they drive automated blocking.
 
+\subsection{Reproducibility and Containerized Deployment}
+To eliminate host-environment drift across Python and Node.js runtimes, both services are packaged as Docker containers orchestrated by a root \texttt{compose.yaml}. The backend image (\texttt{backend/Dockerfile}, based on \texttt{python:3.12-slim} with \texttt{libgomp1}) pins serialization-compatible dependencies (\texttt{scikit-learn==1.6.0}, \texttt{xgboost==3.2.0}, \texttt{Flask==3.1.3}, \texttt{Flask-Cors==6.0.5}) and serves \texttt{GET /health} and \texttt{POST /predict} on port~5050. The frontend image (\texttt{frontend/Dockerfile}) builds the Angular~22 bundle in \texttt{node:24-alpine} and serves it via \texttt{nginx:1.27-alpine} on port~4200, proxying \texttt{/api/} requests to \texttt{http://backend:5050/} over the Compose network. Explicit \texttt{.dockerignore} rules exclude raw datasets, virtual environments, \texttt{node\_modules}, and secrets from the build context.
+
+All application source code, Dockerfiles, Compose configuration, and workflows are tracked in a single root Git repository on GitHub. Alongside the test workflow (\texttt{.github/workflows/ci.yml}), a container CI workflow (\texttt{.github/workflows/docker-build.yml}) triggers on pushes and pull requests to \texttt{main} and runs \texttt{docker compose build} on a hosted \texttt{ubuntu-latest} runner. A passing workflow run provides evidence that both configured Docker images build cleanly from source; it is not, by itself, proof of model accuracy, production readiness, public hosting, or continuous deployment.
+
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\columnwidth]{fig/ui_card.png}

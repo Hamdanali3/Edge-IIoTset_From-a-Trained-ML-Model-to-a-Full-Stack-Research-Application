@@ -1,16 +1,16 @@
-FROM node:24-bookworm-slim AS build
+FROM node:24-alpine AS build
 
-WORKDIR /app/frontend
-
-COPY frontend/package.json frontend/package-lock.json ./
+WORKDIR /app
+COPY package*.json ./
 RUN npm ci
 
-COPY frontend/ .
+COPY . .
 RUN npm run build
 
 FROM nginx:1.27-alpine
 
-COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/frontend/dist/frontend/browser /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist/frontend/browser /usr/share/nginx/html
 
-EXPOSE 80
+EXPOSE 4200
+CMD ["nginx", "-g", "daemon off;"]

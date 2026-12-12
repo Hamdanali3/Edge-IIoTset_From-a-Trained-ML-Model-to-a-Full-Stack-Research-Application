@@ -1,0 +1,19 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: edge-iiotset-backend
+    environment:
+      - HOST=0.0.0.0
+      - PORT=5050
+    ports:
+      - "5050:5050"
+
+  frontend:
+    build: ./frontend
+    container_name: edge-iiotset-frontend
+    ports:
+      - "4200:4200"
+    depends_on:
+      - backend
